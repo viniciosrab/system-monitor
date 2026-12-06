@@ -12,7 +12,7 @@ import "Model.js" as Model
 //      large, two minutes of graph with its peak marked. A tile past its
 //      limit turns over and names why (Model.tileState).
 //   3. Disk space, one line and bar per disk.
-//   4. The busiest apps, by CPU or memory (click the column to switch).
+//   4. The busiest apps, by CPU, memory or GPU (click the column to switch).
 // A thin front end to Service.qml, which samples; the process list is kept
 // in the background so it is there the moment the panel opens. Open it from a keybinding with:
 //   omarchy-shell shell toggle vinicios.system-monitor
@@ -36,6 +36,44 @@ Panel {
   property string sortKey: "cpu"
   readonly property int processRows: 8
   readonly property var topProcesses: service ? Model.rankGroups(service.processes, sortKey, processRows) : []
+  // Per-app GPU share comes from nvidia-smi pmon, so the column needs NVIDIA.
+  readonly property bool appGpu: !!service && service.gpuSource === "nvidia"
+  // App columns are as wide as their widest cell or header plus one gap, so
+  // the space between columns is the same whatever each one holds.
+  readonly property int columnGap: Style.space(16)
+  function cpuCell(g) { return service && service.processesReady ? num(g.cpu, 1) + "%" : "–" }
+  function memCell(g) { return size(g.memKib) }
+  function gpuCell(g) { return service && service.processesReady ? num(g.gpu, 0) + "%" : "–" }
+  function widestCell(cell) {
+    var widest = ""
+    for (var i = 0; i < topProcesses.length; i++) {
+      var t = cell(topProcesses[i])
+      if (t.length > widest.length) widest = t
+    }
+    return widest
+  }
+  function columnWidth(key) {
+    var cell = key === "memory" ? memCellMetrics : key === "gpu" ? gpuCellMetrics : cpuCellMetrics
+    var head = key === "memory" ? memHeadMetrics : key === "gpu" ? gpuHeadMetrics : cpuHeadMetrics
+    return Math.ceil(Math.max(cell.advanceWidth, head.advanceWidth)) + columnGap
+  }
+  component CellMetrics: TextMetrics {
+    font.family: root.fontName
+    font.pixelSize: Style.font.body
+  }
+  component HeadMetrics: TextMetrics {
+    font.family: root.fontName
+    font.pixelSize: Style.font.caption
+    font.bold: true
+    font.letterSpacing: 1
+    font.capitalization: Font.AllUppercase
+  }
+  CellMetrics { id: cpuCellMetrics; text: root.widestCell(root.cpuCell) }
+  CellMetrics { id: memCellMetrics; text: root.widestCell(root.memCell) }
+  CellMetrics { id: gpuCellMetrics; text: root.widestCell(root.gpuCell) }
+  HeadMetrics { id: cpuHeadMetrics; text: tr.t("column.cpu") }
+  HeadMetrics { id: memHeadMetrics; text: tr.t("column.memory") }
+  HeadMetrics { id: gpuHeadMetrics; text: tr.t("column.gpu") }
 
   // Watching state handed to the service, so the process list is only read
   // while open; tracked so a panel destroyed while open still lets go.
@@ -544,10 +582,10 @@ Panel {
               anchors.right: parent.right
               spacing: 0
               Repeater {
-                model: [{ key: "cpu", label: tr.t("column.cpu") }, { key: "memory", label: tr.t("column.memory") }]
+                model: [{ key: "cpu", label: tr.t("column.cpu") }, { key: "memory", label: tr.t("column.memory") }].concat(root.appGpu ? [{ key: "gpu", label: tr.t("column.gpu") }] : [])
                 Caption {
                   required property var modelData
-                  width: Style.space(68)
+                  width: root.columnWidth(modelData.key)
                   horizontalAlignment: Text.AlignRight
                   text: modelData.label
                   color: root.sortKey === modelData.key ? root.fg : root.dim
@@ -616,10 +654,10 @@ Panel {
                 id: cpuText
                 anchors.right: memText.left
                 anchors.verticalCenter: parent.verticalCenter
-                width: Style.space(68)
+                width: root.columnWidth("cpu")
                 horizontalAlignment: Text.AlignRight
                 textFormat: Text.PlainText
-                text: root.service && root.service.processesReady ? root.num(row.modelData.cpu, 1) + "%" : "–"
+                text: root.cpuCell(row.modelData)
                 color: root.sortKey === "cpu" ? root.fg : root.dim
                 font.family: root.fontName
                 font.pixelSize: Style.font.body
@@ -627,13 +665,27 @@ Panel {
               }
               Text {
                 id: memText
-                anchors.right: parent.right
+                anchors.right: root.appGpu ? gpuText.left : parent.right
                 anchors.verticalCenter: parent.verticalCenter
-                width: Style.space(68)
+                width: root.columnWidth("memory")
                 horizontalAlignment: Text.AlignRight
                 textFormat: Text.PlainText
-                text: root.size(row.modelData.memKib)
+                text: root.memCell(row.modelData)
                 color: root.sortKey === "memory" ? root.fg : root.dim
+                font.family: root.fontName
+                font.pixelSize: Style.font.body
+                renderType: Text.NativeRendering
+              }
+              Text {
+                id: gpuText
+                visible: root.appGpu
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                width: visible ? root.columnWidth("gpu") : 0
+                horizontalAlignment: Text.AlignRight
+                textFormat: Text.PlainText
+                text: root.gpuCell(row.modelData)
+                color: root.sortKey === "gpu" ? root.fg : root.dim
                 font.family: root.fontName
                 font.pixelSize: Style.font.body
                 renderType: Text.NativeRendering

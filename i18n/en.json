@@ -12,6 +12,7 @@
   "panel.measuring": "Measuring…",
   "column.cpu": "CPU",
   "column.memory": "Memory",
+  "column.gpu": "GPU",
   "uptime.days": "up %1 d %2 h",
   "uptime.hours": "up %1 h %2 min",
   "uptime.minutes": "up %1 min",
