@@ -147,7 +147,6 @@ BarWidget {
           readonly property bool current: modelData === root.barStyle
           width: menuColumn.width
           height: Math.max(preview.implicitHeight, Style.space(30))
-          radius: Style.space(6)
           color: current ? Util.alpha(Commons.Color.popups.text, 0.12)
             : hover.hovered ? Util.alpha(Commons.Color.popups.text, 0.06) : "transparent"
 

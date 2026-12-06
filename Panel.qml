@@ -180,7 +180,6 @@ Panel {
     Rectangle {
       width: parent.width
       height: Style.space(46)
-      radius: Style.space(6)
       color: root.faint
       clip: true
 
@@ -281,14 +280,12 @@ Panel {
                 readonly property real value: coreRow.cores[index] || 0
                 width: (coreRow.width - coreRow.gap * (coreRow.cores.length - 1)) / Math.max(1, coreRow.cores.length)
                 height: coreRow.height
-                radius: Style.space(2)
                 color: root.faint
                 Rectangle {
                   anchors.left: parent.left
                   anchors.right: parent.right
                   anchors.bottom: parent.bottom
                   height: Math.max(1, parent.height * parent.value / 100)
-                  radius: parent.radius
                   color: root.levelColor(parent.value, Commons.Color.accent)
                   Behavior on height { NumberAnimation { duration: Style.duration(180); easing.type: Easing.OutCubic } }
                 }
@@ -368,7 +365,6 @@ Panel {
                 anchors.verticalCenter: parent.verticalCenter
                 height: parent.height - Style.space(4)
                 width: Math.max(0, parent.width * row.share)
-                radius: Style.space(4)
                 color: Util.alpha(Commons.Color.accent, 0.12)
                 Behavior on width { NumberAnimation { duration: Style.duration(180); easing.type: Easing.OutCubic } }
               }
