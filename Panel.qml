@@ -9,8 +9,8 @@ import "Model.js" as Model
 //   2. CPU, memory and GPU: the reading now, two minutes of graph, details.
 //      CPU adds one bar per thread.
 //   3. The busiest apps, by CPU or memory (click the column to switch).
-// A thin front end to Service.qml, which samples; the process list is read
-// only while this panel is open. Open it from a keybinding with:
+// A thin front end to Service.qml, which samples; the process list is kept
+// in the background so it is there the moment the panel opens. Open it from a keybinding with:
 //   omarchy-shell shell toggle vinicios.system-monitor
 Panel {
   id: root
@@ -31,12 +31,7 @@ Panel {
 
   property string sortKey: "cpu"
   readonly property int processRows: 8
-  readonly property var topProcesses: service ? Model.sortGroups(service.processes, sortKey, processRows) : []
-  readonly property real topValue: {
-    var top = topProcesses.length > 0 ? topProcesses[0] : null
-    if (!top) return 0
-    return sortKey === "memory" ? top.memKib : top.cpu
-  }
+  readonly property var topProcesses: service ? Model.rankGroups(service.processes, sortKey, processRows) : []
 
   // Watching state handed to the service, so the process list is only read
   // while open; tracked so a panel destroyed while open still lets go.
@@ -355,8 +350,6 @@ Panel {
             Item {
               id: row
               required property var modelData
-              readonly property real share: root.topValue > 0
-                ? (root.sortKey === "memory" ? modelData.memKib : modelData.cpu) / root.topValue : 0
               width: parent.width
               height: Math.round(Style.font.body * 1.9)
 
@@ -364,7 +357,7 @@ Panel {
                 anchors.left: parent.left
                 anchors.verticalCenter: parent.verticalCenter
                 height: parent.height - Style.space(4)
-                width: Math.max(0, parent.width * row.share)
+                width: parent.width * row.modelData.share
                 color: Util.alpha(Commons.Color.accent, 0.12)
                 Behavior on width { NumberAnimation { duration: Style.duration(180); easing.type: Easing.OutCubic } }
               }

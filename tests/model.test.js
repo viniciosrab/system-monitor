@@ -158,7 +158,7 @@ test("level picks warning at 75% and urgent at 90%", () => {
 })
 
 test("bar styles: a known style is kept, anything else falls back to the graph", () => {
-  assert.deepEqual(M.STYLES, ["graph", "compact", "icons", "bars", "rings", "levels"])
+  assert.deepEqual(M.STYLES, ["graph", "compact", "icons", "bars", "minibars", "divided", "dashed", "rings", "levels"])
   assert.equal(M.normalizeStyle("rings"), "rings")
   assert.equal(M.normalizeStyle("RINGS"), "graph")
   assert.equal(M.normalizeStyle("rm -rf"), "graph")
@@ -167,7 +167,22 @@ test("bar styles: a known style is kept, anything else falls back to the graph",
 
 test("right click steps to the next bar style, wrapping around", () => {
   assert.equal(M.nextStyle("graph"), "compact")
+  assert.equal(M.nextStyle("bars"), "minibars")
+  assert.equal(M.nextStyle("minibars"), "divided")
+  assert.equal(M.nextStyle("divided"), "dashed")
+  assert.equal(M.nextStyle("dashed"), "rings")
   assert.equal(M.nextStyle("rings"), "levels")
   assert.equal(M.nextStyle("levels"), "graph")
   assert.equal(M.nextStyle("junk"), "compact")
+})
+
+test("each listed app gets its share of the top one in the sorted column, never past the row", () => {
+  const groups = [
+    { name: "a", count: 1, cpu: 12, memKib: 1000 },
+    { name: "b", count: 1, cpu: 3, memKib: 4000 }
+  ]
+  assert.deepEqual(M.rankGroups(groups, "memory", 8).map(g => [g.name, g.share]), [["b", 1], ["a", 0.25]])
+  assert.deepEqual(M.rankGroups(groups, "cpu", 8).map(g => [g.name, g.share]), [["a", 1], ["b", 0.25]])
+  assert.deepEqual(M.rankGroups([{ name: "z", count: 1, cpu: 0, memKib: 0 }], "cpu", 8).map(g => g.share), [0])
+  assert.equal(groups[0].share, undefined)
 })

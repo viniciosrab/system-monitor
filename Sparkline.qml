@@ -1,9 +1,12 @@
 import QtQuick
+import QtQuick.Shapes
 
-// A small area graph of percentages (0-100), newest on the right. Fewer
-// samples than `capacity` leave the left side empty, so the graph fills in
-// from the right as it starts.
-Canvas {
+// A small graph of percentages (0-100), newest on the right. Fewer samples
+// than `capacity` leave the left side empty, so the graph fills in from the
+// right as it starts. Drawn with the curve renderer for a clean, even line;
+// `smoothing` averages each point with its neighbours for a calmer line, and
+// a fillTop of 0 leaves out the area under it.
+Item {
   id: spark
 
   property var values: []
@@ -12,50 +15,57 @@ Canvas {
   property real lineWidth: 1.25
   property real fillTop: 0.35
   property real fillBottom: 0.03
+  property bool smoothing: false
 
-  function rgba(c, a) {
-    return "rgba(" + Math.round(c.r * 255) + "," + Math.round(c.g * 255) + "," + Math.round(c.b * 255) + "," + a + ")"
-  }
+  function tint(alpha) { return Qt.rgba(color.r, color.g, color.b, alpha) }
 
-  onValuesChanged: requestPaint()
-  onColorChanged: requestPaint()
-  onWidthChanged: requestPaint()
-  onHeightChanged: requestPaint()
-
-  onPaint: {
-    var ctx = getContext("2d")
-    ctx.reset()
+  readonly property var line: {
     var list = values || []
     var n = Math.min(list.length, capacity)
-    if (n < 2 || width <= 0 || height <= 0) return
+    if (n < 2 || width <= 0 || height <= 0 || capacity < 2) return []
     var start = list.length - n
+    var raw = []
+    for (var i = 0; i < n; i++) raw.push(Math.max(0, Math.min(100, Number(list[start + i]) || 0)))
     var step = width / (capacity - 1)
     var inset = lineWidth / 2
-    function xAt(i) { return width - (n - 1 - i) * step }
-    function yAt(i) {
-      var v = Math.max(0, Math.min(100, Number(list[start + i]) || 0))
-      return height - inset - (height - lineWidth) * v / 100
-    }
-
-    ctx.beginPath()
-    ctx.moveTo(xAt(0), height)
-    for (var i = 0; i < n; i++) ctx.lineTo(xAt(i), yAt(i))
-    ctx.lineTo(width, height)
-    ctx.closePath()
-    var gradient = ctx.createLinearGradient(0, 0, 0, height)
-    gradient.addColorStop(0, rgba(color, fillTop))
-    gradient.addColorStop(1, rgba(color, fillBottom))
-    ctx.fillStyle = gradient
-    ctx.fill()
-
-    ctx.beginPath()
+    var points = []
     for (var j = 0; j < n; j++) {
-      if (j === 0) ctx.moveTo(xAt(j), yAt(j))
-      else ctx.lineTo(xAt(j), yAt(j))
+      var v = raw[j]
+      if (smoothing) {
+        var a = raw[Math.max(0, j - 1)], b = raw[Math.min(n - 1, j + 1)]
+        v = (a + 2 * v + b) / 4
+      }
+      points.push(Qt.point(width - (n - 1 - j) * step, height - inset - (height - lineWidth) * v / 100))
     }
-    ctx.lineWidth = lineWidth
-    ctx.lineJoin = "round"
-    ctx.strokeStyle = rgba(color, 1)
-    ctx.stroke()
+    return points
+  }
+
+  readonly property var area: line.length < 2 ? []
+    : [Qt.point(line[0].x, height)].concat(line).concat([Qt.point(width, height)])
+
+  Shape {
+    anchors.fill: parent
+    preferredRendererType: Shape.CurveRenderer
+
+    ShapePath {
+      strokeColor: "transparent"
+      fillColor: "transparent"
+      fillGradient: spark.fillTop > 0 ? areaGradient : null
+      property LinearGradient areaGradient: LinearGradient {
+        x1: 0; y1: 0; x2: 0; y2: spark.height
+        GradientStop { position: 0; color: spark.tint(spark.fillTop) }
+        GradientStop { position: 1; color: spark.tint(spark.fillBottom) }
+      }
+      PathPolyline { path: spark.fillTop > 0 ? spark.area : [] }
+    }
+
+    ShapePath {
+      strokeColor: spark.color
+      strokeWidth: spark.lineWidth
+      fillColor: "transparent"
+      joinStyle: ShapePath.RoundJoin
+      capStyle: ShapePath.RoundCap
+      PathPolyline { path: spark.line }
+    }
   }
 }

@@ -8,9 +8,10 @@ import "Model.js" as Model
 // CPU comes from /proc/stat, memory from /proc/meminfo. The GPU is the first
 // NVIDIA card through one long-running nvidia-smi loop, or else the first
 // amdgpu card through sysfs; with neither, gpuSource is "none" and the GPU
-// reading is hidden. The process list, load and uptime are read only while a
-// panel is open (watchers > 0). The parsing rules live in Model.js (tested in
-// node).
+// reading is hidden. The process list is kept fresh in the background every
+// ten seconds, so a panel shows it the moment it opens, and every two seconds
+// while a panel is open (watchers > 0). The parsing rules live in Model.js
+// (tested in node).
 Item {
   id: root
 
@@ -41,8 +42,9 @@ Item {
   property var memoryHistory: []
   property var gpuHistory: []
 
-  // Filled only while a panel is open.
+  // Panels open right now; the process list samples faster while any is.
   property int watchers: 0
+  readonly property int idleProcessMs: 10000
   property var processes: []
   property bool processesReady: false
   property var loadavg: null
@@ -55,17 +57,22 @@ Item {
   property string amdUsedText: ""
   property string amdTotalText: ""
 
+  function sampleProcesses() {
+    if (!procStats.running) procStats.running = true
+  }
+
+  // A panel opening takes a sample at once: against the last background one,
+  // it already gives CPU shares, so the list is current as the panel appears.
   function watch() {
     watchers++
+    sampleProcesses()
+    loadavgFile.reload()
+    uptimeFile.reload()
+    processTimer.restart()
   }
 
   function unwatch() {
     watchers = Math.max(0, watchers - 1)
-    if (watchers === 0) {
-      procPrev = null
-      processes = []
-      processesReady = false
-    }
   }
 
   function setGpu(reading) {
@@ -101,12 +108,18 @@ Item {
       // reading with the others so the three graphs stay in step.
       if (root.gpuSource !== "none" && root.gpuSource !== "detecting")
         root.gpuHistory = Model.pushHistory(root.gpuHistory, root.gpu, root.historySize)
-      if (root.watchers > 0) {
-        loadavgFile.reload()
-        uptimeFile.reload()
-        if (!procStats.running) procStats.running = true
-      }
+      loadavgFile.reload()
+      uptimeFile.reload()
     }
+  }
+
+  Timer {
+    id: processTimer
+    interval: root.watchers > 0 ? root.sampleMs : root.idleProcessMs
+    running: true
+    repeat: true
+    triggeredOnStart: true
+    onTriggered: root.sampleProcesses()
   }
 
   FileView {
@@ -167,7 +180,6 @@ Item {
     command: ["sh", "-c", "getconf PAGESIZE; cd /proc && cat stat [0-9]*/stat 2>/dev/null"]
     stdout: StdioCollector {
       onStreamFinished: {
-        if (root.watchers === 0) return
         var sample = Model.parseProcStats(text)
         root.processes = Model.processGroups(root.procPrev, sample)
         root.processesReady = root.procPrev !== null

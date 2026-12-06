@@ -7,7 +7,7 @@ var WARN = 75
 
 // How the readings look on the bar, in the order right click steps through
 // them. The first is the default.
-var STYLES = ["graph", "compact", "icons", "bars", "rings", "levels"]
+var STYLES = ["graph", "compact", "icons", "bars", "minibars", "divided", "dashed", "rings", "levels"]
 
 function normalizeStyle(style) {
   return STYLES.indexOf(style) >= 0 ? style : STYLES[0]
@@ -180,6 +180,17 @@ function sortGroups(groups, key, limit) {
   }).slice(0, limit)
 }
 
+// The rows the panel lists: sorted, limited, and each with its share (0-1)
+// of the top row in the sorted column, so its background bar fits the row.
+function rankGroups(groups, key, limit) {
+  var field = key === "memory" ? "memKib" : "cpu"
+  var sorted = sortGroups(groups, key, limit)
+  var top = sorted.length > 0 ? sorted[0][field] : 0
+  return sorted.map(function(g) {
+    return { name: g.name, count: g.count, cpu: g.cpu, memKib: g.memKib, share: top > 0 ? Math.max(0, Math.min(1, g[field] / top)) : 0 }
+  })
+}
+
 function uptimeParts(content) {
   var seconds = toNumber(String(content || "").trim().split(/\s+/)[0])
   if (!isFinite(seconds) || seconds < 0) return null
@@ -213,7 +224,7 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports = {
     HIGH: HIGH, WARN: WARN, STYLES: STYLES, normalizeStyle: normalizeStyle, nextStyle: nextStyle, parseCpuStat: parseCpuStat, parseCpuCores: parseCpuCores, cpuPercent: cpuPercent, corePercents: corePercents,
     parseMeminfo: parseMeminfo, parseNvidiaLine: parseNvidiaLine, parseAmd: parseAmd, shortGpuName: shortGpuName,
-    pushHistory: pushHistory, parseProcStats: parseProcStats, processGroups: processGroups, sortGroups: sortGroups,
+    pushHistory: pushHistory, parseProcStats: parseProcStats, processGroups: processGroups, sortGroups: sortGroups, rankGroups: rankGroups,
     uptimeParts: uptimeParts, parseLoadavg: parseLoadavg, level: level, known: known, isHigh: isHigh
   }
 }
