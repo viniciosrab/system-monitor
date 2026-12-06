@@ -16,11 +16,14 @@ Right-click the readings to switch to the next style, in this order:
 
 | Style | Looks like |
 |---|---|
-| Graph (default) | label, a graph of the last minute, percentage |
+| Graph (default) | label, a graph of the last minute and the percentage as small as the label |
 | Compact | label and percentage |
 | Icons | icon and percentage |
 | Bars | label, a thin fill bar, percentage |
-| Rings | label and a ring gauge |
+| Mini bars | Bars, tighter, with the percentage as small as the label |
+| Divided | Mini bars with a thin upright line between readings |
+| Dashed | Mini bars with a short dash between readings |
+| Rings | label, a small ring gauge and the percentage as small as the label, with a thin upright line between readings |
 | Minimal | three thin vertical bars, nothing else |
 
 The choice is saved as the widget's `style` in `~/.config/omarchy/shell.json`, so it can also be set from the terminal: `omarchy bar set vinicios.system-monitor style rings`.
@@ -33,7 +36,7 @@ Left-click any reading to open it:
 - CPU, memory and GPU, each with two minutes of graph and details: threads and load; RAM and swap; GPU model, VRAM and temperature. CPU adds one bar per thread.
 - The busiest apps, processes grouped by name (`chrome ×97`), with their CPU share and memory. Click **CPU** or **Memory** to sort by it.
 
-The process list is read only while the panel is open. To open it from a keybinding:
+The process list is refreshed in the background every ten seconds, so it is there the moment the panel opens, and every two seconds while it is open. To open it from a keybinding:
 
 ```sh
 omarchy-shell shell toggle vinicios.system-monitor

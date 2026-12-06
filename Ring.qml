@@ -1,43 +1,51 @@
 import QtQuick
+import QtQuick.Shapes
 
 // A small ring gauge: a faint track and an arc for the percentage, starting
-// at the top and running clockwise.
-Canvas {
+// at the top and running clockwise. Drawn with the curve renderer so a ring
+// this small stays smooth and even at any fill.
+Item {
   id: ring
 
   property real value: 0
   property color color: "white"
   property real thickness: 2
 
-  function rgba(c, a) {
-    return "rgba(" + Math.round(c.r * 255) + "," + Math.round(c.g * 255) + "," + Math.round(c.b * 255) + "," + a + ")"
-  }
+  readonly property real fill: Math.max(0, Math.min(100, Number(value) || 0))
+  readonly property real radius: Math.min(width, height) / 2 - thickness / 2
 
-  onValueChanged: requestPaint()
-  onColorChanged: requestPaint()
-  onWidthChanged: requestPaint()
-  onHeightChanged: requestPaint()
+  Shape {
+    anchors.fill: parent
+    preferredRendererType: Shape.CurveRenderer
 
-  onPaint: {
-    var ctx = getContext("2d")
-    ctx.reset()
-    var r = Math.min(width, height) / 2 - thickness / 2
-    if (r <= 0) return
-    var cx = width / 2
-    var cy = height / 2
-    ctx.lineWidth = thickness
-    ctx.lineCap = "round"
+    ShapePath {
+      strokeColor: Qt.rgba(ring.color.r, ring.color.g, ring.color.b, 0.22)
+      strokeWidth: ring.thickness
+      fillColor: "transparent"
+      capStyle: ShapePath.FlatCap
+      PathAngleArc {
+        centerX: ring.width / 2
+        centerY: ring.height / 2
+        radiusX: ring.radius
+        radiusY: ring.radius
+        startAngle: 0
+        sweepAngle: 360
+      }
+    }
 
-    ctx.beginPath()
-    ctx.arc(cx, cy, r, 0, Math.PI * 2)
-    ctx.strokeStyle = rgba(color, 0.18)
-    ctx.stroke()
-
-    var v = Math.max(0, Math.min(100, Number(value) || 0))
-    if (v <= 0) return
-    ctx.beginPath()
-    ctx.arc(cx, cy, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * v / 100)
-    ctx.strokeStyle = rgba(color, 1)
-    ctx.stroke()
+    ShapePath {
+      strokeColor: ring.fill > 0 ? ring.color : "transparent"
+      strokeWidth: ring.thickness
+      fillColor: "transparent"
+      capStyle: ShapePath.FlatCap
+      PathAngleArc {
+        centerX: ring.width / 2
+        centerY: ring.height / 2
+        radiusX: ring.radius
+        radiusY: ring.radius
+        startAngle: -90
+        sweepAngle: 360 * ring.fill / 100
+      }
+    }
   }
 }
