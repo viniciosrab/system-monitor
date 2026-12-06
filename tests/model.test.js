@@ -186,3 +186,184 @@ test("each listed app gets its share of the top one in the sorted column, never 
   assert.deepEqual(M.rankGroups([{ name: "z", count: 1, cpu: 0, memKib: 0 }], "cpu", 8).map(g => g.share), [0])
   assert.equal(groups[0].share, undefined)
 })
+
+test("cpu sensor: the CPU's own hwmon wins, Tdie over Tctl, package over cores; none when no CPU sensor", () => {
+  const amd = [
+    "nvme\tComposite\t/sys/class/hwmon/hwmon1/temp1_input",
+    "k10temp\tTctl\t/sys/class/hwmon/hwmon2/temp1_input",
+    "k10temp\tTccd1\t/sys/class/hwmon/hwmon2/temp3_input",
+  ].join("\n")
+  assert.equal(M.pickCpuSensor(amd), "/sys/class/hwmon/hwmon2/temp1_input")
+  assert.equal(M.pickCpuSensor(amd + "\nk10temp\tTdie\t/sys/class/hwmon/hwmon2/temp2_input"), "/sys/class/hwmon/hwmon2/temp2_input")
+  const intel = "coretemp\tCore 0\t/h/temp2_input\ncoretemp\tPackage id 0\t/h/temp1_input\n"
+  assert.equal(M.pickCpuSensor(intel), "/h/temp1_input")
+  assert.equal(M.pickCpuSensor("coretemp\tCore 0\t/h/temp2_input"), "/h/temp2_input")
+  assert.equal(M.pickCpuSensor("cpu_thermal\t\t/h/temp1_input"), "/h/temp1_input")
+  assert.equal(M.pickCpuSensor("nvme\tComposite\t/h/temp1_input\nacpitz\t\t/h/temp2_input"), "")
+  assert.equal(M.pickCpuSensor(""), "")
+})
+
+test("sensor temperatures read millidegrees as degrees; unreadable ones are -1", () => {
+  assert.equal(M.parseMillidegrees("76625\n"), 76.625)
+  assert.equal(M.parseMillidegrees(""), -1)
+  assert.equal(M.parseMillidegrees("garbage"), -1)
+})
+
+test("disks are the device-backed filesystems from df, one per device at its shortest mount, boot partitions left out", () => {
+  const df = [
+    "Filesystem Type 1B-blocks Used Available Mounted on",
+    "dev devtmpfs 100 0 100 /dev",
+    "/dev/mapper/root btrfs 1000 400 500 /var/log",
+    "/dev/mapper/root btrfs 1000 400 500 /",
+    "/dev/mapper/root btrfs 1000 400 500 /home",
+    "/dev/nvme0n1p1 vfat 200 50 150 /boot",
+    "/dev/nvme0n1p2 vfat 200 50 150 /boot/efi",
+    "/dev/nvme0n1p3 vfat 200 50 150 /efi",
+    "/dev/sdb1 ext4 300 300 0 /run/media/me/My Disk",
+    "/dev/loop0 squashfs 10 10 0 /snap/core/1",
+    "OpenBot.AppImage fuse.OpenBot.AppImage 5 5 0 /tmp/.mount_x",
+  ].join("\n")
+  assert.deepEqual(M.parseDisks(df), [
+    { mount: "/", usedBytes: 400, totalBytes: 1000, percent: 100 * 400 / 900 },
+    { mount: "/run/media/me/My Disk", usedBytes: 300, totalBytes: 300, percent: 100 },
+  ])
+  assert.deepEqual(M.parseDisks(""), [])
+})
+
+test("app names come from the command line: full names for cut ones, the program for renamed threads, the script for interpreters", () => {
+  const A = (comm, args) => M.appName(comm, args)
+  assert.equal(A("chrome", ["/opt/google/chrome/chrome", "--type=renderer"]), "chrome")
+  // Chromium rewrites its command line into one string
+  assert.equal(A("chrome-headless", ["/x/chrome-headless-shell --type=zygote --headless=new"]), "chrome-headless-shell")
+  assert.equal(A("OpenBot.AppImag", ["/home/me/Applications/OpenBot.AppImage"]), "OpenBot.AppImage")
+  assert.equal(A("node-MainThread", ["/x/bin/node", "-e", "code"]), "node")
+  assert.equal(A("MainThread", ["/x/codegraph-linux-x64/node", "--liftoff-only"]), "node")
+  assert.equal(A("python", ["/x/bin/python", "/tmp/somanalise/varrer.py", "/tmp/a"]), "varrer")
+  assert.equal(A("whisper-ctransl", ["/usr/bin/python3", "/usr/bin/whisper-ctranslate2", "--model"]), "whisper-ctranslate2")
+  assert.equal(A("omarchy-crash-w", ["/bin/bash", "/usr/bin/omarchy-crash-watch"]), "omarchy-crash-watch")
+  assert.equal(A("node-MainThread", ["node", "/x/node_modules/.bin/context7-mcp"]), "context7-mcp")
+  // a script inside an npm package is named by its package
+  assert.equal(A("node-MainThread", ["node", "/x/_npx/1/node_modules/hyperframes/dist/warmCheck.js", "300000"]), "hyperframes")
+  assert.equal(A("node-MainThread", ["node", "/x/node_modules/.mise/a/node_modules/@colbymchenry/codegraph/npm-shim.js", "serve"]), "codegraph")
+  // npm retitles itself into one string followed by empty arguments
+  assert.equal(A("npm exec contex", ["npm exec context7-mcp", ""]), "npm")
+  assert.equal(A("zsh", ["/usr/bin/zsh", "-c", "ls"]), "zsh")
+  assert.equal(A("zsh", ["-zsh"]), "zsh")
+  assert.equal(A("sshd", ["sshd: me@pts/0"]), "sshd")
+  assert.equal(A("systemd-userwor", ["systemd-userwork: waiting..."]), "systemd-userwork")
+  assert.equal(A("Game.exe", ["Z:\\games\\Game.exe"]), "Game.exe")
+  assert.equal(A("kworker", []), "kworker")
+  assert.equal(A("zombie", [""]), "zombie")
+})
+
+test("process stats take app names from the command lines listed after the stat lines", () => {
+  const argv = "\n@argv\n==> 200/cmdline <==\n/opt/google/chrome/chrome\x1f--type=renderer\x1f\n==> 300/cmdline <==\n/usr/lib/firefox/firefox\x1f-contentproc\x1f"
+  const s = M.parseProcStats(PROC_A + argv)
+  assert.equal(s.procs["200"].name, "chrome")
+  assert.equal(s.procs["300"].name, "firefox")
+  assert.equal(s.procs["201"].name, "chrome")
+  assert.equal(s.procs["1"].name, "systemd")
+})
+
+test("network totals add up the physical interfaces, leaving loopback, containers and VPNs out", () => {
+  const dev = [
+    "Inter-|   Receive                                                |  Transmit",
+    " face |bytes    packets errs drop fifo frame compressed multicast|bytes    packets errs drop fifo colls carrier compressed",
+    "    lo: 900 1 0 0 0 0 0 0 900 1 0 0 0 0 0 0",
+    "enp5s0: 1000 1 0 0 0 0 0 0 200 1 0 0 0 0 0 0",
+    "wlan0: 500 1 0 0 0 0 0 0 50 1 0 0 0 0 0 0",
+    "tailscale0: 7 1 0 0 0 0 0 0 7 1 0 0 0 0 0 0",
+    "docker0: 7 1 0 0 0 0 0 0 7 1 0 0 0 0 0 0",
+    "br-19fdeac0e8c7: 7 1 0 0 0 0 0 0 7 1 0 0 0 0 0 0",
+    "veth76fdb67: 7 1 0 0 0 0 0 0 7 1 0 0 0 0 0 0",
+    "wg0: 7 1 0 0 0 0 0 0 7 1 0 0 0 0 0 0",
+    "tun0: 7 1 0 0 0 0 0 0 7 1 0 0 0 0 0 0",
+  ].join("\n")
+  assert.deepEqual(M.parseNetDev(dev), { rxBytes: 1500, txBytes: 250 })
+  assert.equal(M.parseNetDev(""), null)
+})
+
+test("network rates are bytes per second between two samples; a counter that went back reads 0", () => {
+  const a = { rxBytes: 1000, txBytes: 100, atMs: 0 }
+  const b = { rxBytes: 5000, txBytes: 300, atMs: 2000 }
+  assert.deepEqual(M.netRates(a, b), { rx: 2000, tx: 100 })
+  assert.deepEqual(M.netRates(b, { rxBytes: 10, txBytes: 10, atMs: 4000 }), { rx: 0, tx: 0 })
+  assert.equal(M.netRates(null, b), null)
+  assert.equal(M.netRates(b, b), null)
+})
+
+test("rates show in the largest binary unit that keeps the figure under 1024", () => {
+  assert.deepEqual(M.rateParts(0), { value: 0, unit: "B" })
+  assert.deepEqual(M.rateParts(512), { value: 512, unit: "B" })
+  assert.deepEqual(M.rateParts(2048), { value: 2, unit: "KiB" })
+  assert.deepEqual(M.rateParts(3 * 1048576), { value: 3, unit: "MiB" })
+  assert.deepEqual(M.rateParts(5 * 1073741824), { value: 5, unit: "GiB" })
+})
+
+test("two rate histories scale together against the biggest value in either, as percentages", () => {
+  assert.deepEqual(M.scaleTogether([0, 50, 100], [25, 0, 0]), [[0, 50, 100], [25, 0, 0]])
+  assert.deepEqual(M.scaleTogether([0, 2], [4, 1]), [[0, 50], [100, 25]])
+  assert.deepEqual(M.scaleTogether([0, 0], [0]), [[0, 0], [0]])
+  assert.deepEqual(M.scaleTogether([], []), [[], []])
+})
+
+test("temperature level: warning from 80 °C, urgent from 90 °C", () => {
+  assert.equal(M.tempLevel(79.4), "normal")
+  assert.equal(M.tempLevel(79.6), "warning")
+  assert.equal(M.tempLevel(89), "warning")
+  assert.equal(M.tempLevel(90), "urgent")
+  assert.equal(M.tempLevel(-1), "normal")
+})
+
+test("Flatpak apps are named by their app, from the desktop file's Name, or else the last part of the app id", () => {
+  const flatpak = [
+    "/home/me/.local/share/flatpak/exports/share/applications/app.borys.FigmaLinuxNext.desktop:Name=Figma Linux Next",
+    "200/cgroup:0::/user.slice/user-1000.slice/user@1000.service/app.slice/app-graphical.slice/app-flatpak-app.borys.FigmaLinuxNext-2589378042.scope",
+    "201/cgroup:0::/user.slice/user-1000.slice/user@1000.service/app.slice/app-flatpak-com.rtosta.zapzap-12.scope",
+  ].join("\n")
+  const argv = "\n@argv\n==> 200/cmdline <==\n/app/main/electron --type=renderer\x1f\n==> 300/cmdline <==\n/usr/lib/firefox/firefox\x1f"
+  const s = M.parseProcStats(PROC_A + "\n@flatpak\n" + flatpak + argv)
+  assert.equal(s.procs["200"].name, "Figma Linux Next")
+  assert.equal(s.procs["201"].name, "zapzap")
+  assert.equal(s.procs["300"].name, "firefox")
+  assert.equal(s.procs["1"].name, "systemd")
+  assert.equal(s.total, 1000)
+})
+
+test("status words name each reading's state on the rounded figure, network by its speed", () => {
+  assert.deepEqual([10, 29.4, 30, 74.4, 74.6, 89, 90].map(v => M.statusWord("cpu", v)), ["calm", "calm", "working", "working", "busy", "busy", "limit"])
+  assert.deepEqual([40, 60, 75, 90].map(v => M.statusWord("ram", v)), ["free", "used", "full", "limit"])
+  assert.deepEqual([5, 10, 80, 95].map(v => M.statusWord("gpu", v)), ["idle", "working", "busy", "limit"])
+  assert.deepEqual([50 * 1024, 200 * 1024, 2 * 1048576].map(v => M.statusWord("net", v)), ["quiet", "receiving", "downloading"])
+})
+
+test("a tile turns hot past 75%, at 80 °C or downloading from 1 MiB/s, and names why", () => {
+  assert.deepEqual(M.tileState("cpu", 20, 50), { hot: false, word: "" })
+  assert.deepEqual(M.tileState("cpu", 80, 50), { hot: true, word: "busy" })
+  assert.deepEqual(M.tileState("cpu", 20, 85), { hot: true, word: "hot" })
+  assert.deepEqual(M.tileState("ram", 92, -1), { hot: true, word: "limit" })
+  assert.deepEqual(M.tileState("gpu", -1, -1), { hot: false, word: "" })
+  assert.deepEqual(M.tileState("net", 500 * 1024, -1), { hot: false, word: "" })
+  assert.deepEqual(M.tileState("net", 1048576, -1), { hot: true, word: "downloading" })
+})
+
+test("the peak of a history is its latest highest sample, with how long ago it was", () => {
+  assert.deepEqual(M.peakOf([10, 90, 30, 90, 20], 2000), { value: 90, index: 3, agoSeconds: 2 })
+  assert.deepEqual(M.peakOf([5], 2000), { value: 5, index: 0, agoSeconds: 0 })
+  assert.equal(M.peakOf([], 2000), null)
+})
+
+test("the verdict says what is busy now, else what is hot, downloading or peaked in the last 30 s, else all calm", () => {
+  const calm = { cpu: 20, ram: 60, gpu: 5, cpuTemp: 50, gpuTemp: 35, rx: 1000, cpuHistory: [20, 20], gpuHistory: [5, 5], sampleMs: 2000 }
+  assert.deepEqual(M.verdict(calm), { type: "calm" })
+  assert.deepEqual(M.verdict(Object.assign({}, calm, { cpu: 89, gpu: 95 })), { type: "busy", items: [{ metric: "cpu", word: "busy", value: 89 }, { metric: "gpu", word: "limit", value: 95 }] })
+  assert.deepEqual(M.verdict(Object.assign({}, calm, { ram: 80 })), { type: "busy", items: [{ metric: "ram", word: "full", value: 80 }] })
+  assert.deepEqual(M.verdict(Object.assign({}, calm, { gpuTemp: 84 })), { type: "hot", metric: "gpu", temp: 84 })
+  assert.deepEqual(M.verdict(Object.assign({}, calm, { rx: 3 * 1048576 })), { type: "download", rate: 3 * 1048576 })
+  // a peak 20 s ago counts; one 40 s ago has passed
+  const recent = new Array(20).fill(10); recent[9] = 92
+  assert.deepEqual(M.verdict(Object.assign({}, calm, { cpuHistory: recent })), { type: "peak", metric: "cpu", value: 92, agoSeconds: 20 })
+  const old = new Array(30).fill(10); old[9] = 92
+  assert.deepEqual(M.verdict(Object.assign({}, calm, { cpuHistory: old })), { type: "calm" })
+  assert.deepEqual(M.verdict(Object.assign({}, calm, { cpu: -1, ram: -1, gpu: -1 })), { type: "calm" })
+})

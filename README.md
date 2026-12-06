@@ -33,8 +33,11 @@ The choice is saved as the widget's `style` in `~/.config/omarchy/shell.json`, s
 Left-click any reading to open it:
 
 - Uptime.
-- CPU, memory and GPU, each with two minutes of graph and details: threads and load; RAM and swap; GPU model, VRAM and temperature. CPU adds one bar per thread.
-- The busiest apps, processes grouped by name (`chrome ×97`), with their CPU share and memory. Click **CPU** or **Memory** to sort by it.
+- A line under the title saying what is happening, or just happened: what is busy now (`CPU busy (87%)`), else a CPU or GPU at 80 °C or more, a download from 1 MiB/s, a CPU or GPU peak from 75% in the last 30 seconds (`CPU peaked at 90%, 10 s ago`), or `All calm`.
+- CPU, memory, GPU and network as four tiles in a 2×2 grid, each with its reading large, its temperature (CPU, GPU) or upload speed (network) in the corner, and two minutes of graph with the peak marked and written under it (`peak 90% · 14 s ago`); memory shows how much is in use instead. A tile past its limit (75%, 80 °C, or a download from 1 MiB/s) turns over to the foreground color and names why (`busy`, `hot`, `downloading`); calm tiles stay quiet. Without a GPU, the network tile takes its place.
+- Network speed counts the physical interfaces only (loopback, Docker, VM and VPN links left out, since their traffic also crosses a physical one): download large and filled in the graph, upload as a line, on one scale.
+- Disk space, one line and bar per disk: the filesystems on a device, each shown once at its shortest mount point (btrfs subvolumes of one disk count once), from `df` every thirty seconds and when the panel opens. Boot and EFI partitions are left out.
+- The busiest apps, processes grouped by app (`chrome ×97`), with their CPU share and memory. Click **CPU** or **Memory** to sort by it. Apps are named from their command line, not the kernel's 15-character process name: `chrome-headless-shell` instead of `chrome-headless`, `node` instead of `node-MainThread`, a script run by Python, Node or a shell under its own name (or its npm package's), and a Flatpak app under the name its launcher shows (`Figma Linux Next`, `ZapZap`) instead of `electron` or `QtWebEngineProcess`.
 
 The process list is refreshed in the background every ten seconds, so it is there the moment the panel opens, and every two seconds while it is open. To open it from a keybinding:
 
