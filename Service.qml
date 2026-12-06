@@ -251,12 +251,13 @@ Item {
   }
 
   // Every process's CPU time and resident memory, with the machine's total
-  // CPU time read in the same pass so the two line up, then the start of
+  // CPU time read in the same pass so the two line up, then each process's
+  // share of GPU 0 from nvidia-smi pmon (only once NVIDIA is found), then the start of
   // every command line (NULs as \x1f) to name the apps, with the Flatpak
   // app of each sandboxed process.
   Process {
     id: procStats
-    command: ["sh", "-c", "getconf PAGESIZE; cd /proc && cat stat [0-9]*/stat 2>/dev/null; echo @flatpak; grep -m1 -H '^Name=' /var/lib/flatpak/exports/share/applications/*.desktop \"$HOME\"/.local/share/flatpak/exports/share/applications/*.desktop 2>/dev/null; grep -H app-flatpak- [0-9]*/cgroup 2>/dev/null; echo @argv; head -c 1024 -- [0-9]*/cmdline 2>/dev/null | tr '\\0' '\\037'"]
+    command: ["sh", "-c", "getconf PAGESIZE; cd /proc && cat stat [0-9]*/stat 2>/dev/null; " + (root.gpuSource === "nvidia" ? "echo @gpu; nvidia-smi pmon -c 1 -s u 2>/dev/null; " : "") + "echo @flatpak; grep -m1 -H '^Name=' /var/lib/flatpak/exports/share/applications/*.desktop \"$HOME\"/.local/share/flatpak/exports/share/applications/*.desktop 2>/dev/null; grep -H app-flatpak- [0-9]*/cgroup 2>/dev/null; echo @argv; head -c 1024 -- [0-9]*/cmdline 2>/dev/null | tr '\\0' '\\037'"]
     stdout: StdioCollector {
       onStreamFinished: {
         var sample = Model.parseProcStats(text)

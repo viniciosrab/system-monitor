@@ -171,21 +171,34 @@ function parseArgv(content) {
 }
 
 // `getconf PAGESIZE` followed by /proc/stat and every /proc/<pid>/stat, as
-// one text, then the Flatpak lines (each desktop file's "Name=" line and
+// one text, then, after an "@gpu" line, `nvidia-smi pmon -c 1 -s u` (each
+// process's share of GPU 0, "-" when idle; absent without NVIDIA, which
+// leaves gpu null), then, after an "@flatpak" line, the Flatpak lines (each desktop file's "Name=" line and
 // every process's cgroup in an app-flatpak-<app id>-<n>.scope, since inside
 // the sandbox the command line says only "electron"), then, after an "@argv"
 // line, the command lines (parseArgv) that name each app. A process's kernel name sits in parentheses and may hold
 // spaces and parentheses itself, so the fields are counted from the last ")".
 function parseProcStats(content) {
-  var out = { total: -1, pageSize: 4096, procs: {} }
+  var out = { total: -1, pageSize: 4096, procs: {}, gpu: null }
   var text = String(content || "")
   var split = text.indexOf("\n@argv\n")
   var argv = split >= 0 ? parseArgv(text.slice(split + 7)) : {}
   var rows = (split >= 0 ? text.slice(0, split) : text).split("\n")
   var flatpakOf = {}
   var flatpakNames = {}
+  var inGpu = false
   for (var i = 0; i < rows.length; i++) {
     var row = rows[i]
+    if (row.charAt(0) === "@") {
+      inGpu = row.trim() === "@gpu"
+      if (inGpu) out.gpu = {}
+      continue
+    }
+    if (inGpu) {
+      var pmon = row.match(/^\s*(\d+)\s+(\d+)\s+\S+\s+(\S+)/)
+      if (pmon && pmon[1] === "0") out.gpu[pmon[2]] = isFinite(Number(pmon[3])) ? Number(pmon[3]) : 0
+      continue
+    }
     if (/^\d+$/.test(row.trim())) { out.pageSize = Number(row.trim()); continue }
     if (row.indexOf("cpu ") === 0) {
       var times = statTimes(row.trim().split(/\s+/))
@@ -212,7 +225,8 @@ function parseProcStats(content) {
 }
 
 // Processes grouped by name: how many, their share of the whole machine's CPU
-// since the previous sample, and their resident memory. Kernel threads (no
+// since the previous sample, their resident memory, and their share of GPU 0
+// (0 when nvidia-smi gave none). Kernel threads (no
 // resident memory) are left out; a process new since the previous sample
 // adds no CPU yet, since its earlier time can't be told apart.
 function processGroups(prev, cur) {
@@ -227,19 +241,27 @@ function processGroups(prev, cur) {
     var cpu = elapsed > 0 ? 100 * Math.max(0, p.ticks - before) / elapsed : 0
     var g = groups[p.name]
     if (!g) {
-      g = groups[p.name] = { name: p.name, count: 0, cpu: 0, memKib: 0 }
+      g = groups[p.name] = { name: p.name, count: 0, cpu: 0, memKib: 0, gpu: 0 }
       list.push(g)
     }
     g.count++
     g.cpu += cpu
     g.memKib += p.rssPages * cur.pageSize / 1024
+    if (cur.gpu && cur.gpu[pid] > 0) g.gpu += cur.gpu[pid]
   }
-  list.forEach(function(group) { group.cpu = clampPercent(group.cpu) })
+  list.forEach(function(group) {
+    group.cpu = clampPercent(group.cpu)
+    group.gpu = clampPercent(group.gpu)
+  })
   return list
 }
 
+function sortField(key) {
+  return key === "memory" ? "memKib" : key === "gpu" ? "gpu" : "cpu"
+}
+
 function sortGroups(groups, key, limit) {
-  var field = key === "memory" ? "memKib" : "cpu"
+  var field = sortField(key)
   return (groups || []).slice().sort(function(a, b) {
     return (b[field] - a[field]) || (b.memKib - a.memKib) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)
   }).slice(0, limit)
@@ -248,11 +270,11 @@ function sortGroups(groups, key, limit) {
 // The rows the panel lists: sorted, limited, and each with its share (0-1)
 // of the top row in the sorted column, so its background bar fits the row.
 function rankGroups(groups, key, limit) {
-  var field = key === "memory" ? "memKib" : "cpu"
+  var field = sortField(key)
   var sorted = sortGroups(groups, key, limit)
   var top = sorted.length > 0 ? sorted[0][field] : 0
   return sorted.map(function(g) {
-    return { name: g.name, count: g.count, cpu: g.cpu, memKib: g.memKib, share: top > 0 ? Math.max(0, Math.min(1, g[field] / top)) : 0 }
+    return { name: g.name, count: g.count, cpu: g.cpu, memKib: g.memKib, gpu: g.gpu || 0, share: top > 0 ? Math.max(0, Math.min(1, g[field] / top)) : 0 }
   })
 }
 

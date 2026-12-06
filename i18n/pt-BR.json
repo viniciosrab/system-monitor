@@ -12,6 +12,7 @@
   "panel.measuring": "Medindo…",
   "column.cpu": "CPU",
   "column.memory": "Memória",
+  "column.gpu": "GPU",
   "uptime.days": "ligado há %1 d %2 h",
   "uptime.hours": "ligado há %1 h %2 min",
   "uptime.minutes": "ligado há %1 min",

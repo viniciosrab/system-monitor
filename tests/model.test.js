@@ -113,7 +113,7 @@ test("processes group by name, summing CPU share of the whole machine and memory
   const byName = {}
   groups.forEach(g => { byName[g.name] = g })
   // total 1000 -> 1160 (+160); chrome +20 +20 ticks = 40 -> 25%
-  assert.deepEqual(byName.chrome, { name: "chrome", count: 2, cpu: 25, memKib: 6000 })
+  assert.deepEqual(byName.chrome, { name: "chrome", count: 2, cpu: 25, memKib: 6000, gpu: 0 })
   assert.equal(byName["Web Content (x)"].cpu, 5)
   assert.equal(byName.systemd.cpu, 0)
   assert.equal(byName.cc1.cpu, 0)
@@ -366,4 +366,41 @@ test("the verdict says what is busy now, else what is hot, downloading or peaked
   const old = new Array(30).fill(10); old[9] = 92
   assert.deepEqual(M.verdict(Object.assign({}, calm, { cpuHistory: old })), { type: "calm" })
   assert.deepEqual(M.verdict(Object.assign({}, calm, { cpu: -1, ram: -1, gpu: -1 })), { type: "calm" })
+})
+
+const PMON = [
+  "# gpu         pid   type     sm    mem    enc    dec    jpg    ofa    command ",
+  "# Idx           #    C/G      %      %      %      %      %      %    name ",
+  "    0        200     G      6      3      -      -      -      -    chrome         ",
+  "    0        201   C+G     70      3      -      -      -      -    chrome         ",
+  "    0        300     G      -      -      -      -      -      -    Web Content    ",
+  "    1        400     C     50      9      -      -      -      -    cc1            ",
+  "    0          -     -      -      -      -      -      -      -    -              "
+].join("\n")
+
+test("process stats read each process's GPU share from nvidia-smi pmon, on GPU 0 only, idle as 0", () => {
+  const s = M.parseProcStats(PROC_B.replace("\n200 ", "\n@gpu\n" + PMON + "\n@flatpak\n200 "))
+  assert.deepEqual(s.gpu, { "200": 6, "201": 70, "300": 0 })
+  assert.deepEqual(s.procs["200"], { name: "chrome", ticks: 140, rssPages: 1000 })
+  assert.equal(M.parseProcStats(PROC_B).gpu, null)
+})
+
+test("groups sum their processes' GPU share, capped at 100%, and 0 without a GPU reading", () => {
+  const cur = M.parseProcStats(PROC_B)
+  cur.gpu = { "200": 60, "201": 70, "300": 4 }
+  const byName = {}
+  M.processGroups(M.parseProcStats(PROC_A), cur).forEach(g => { byName[g.name] = g })
+  assert.equal(byName.chrome.gpu, 100)
+  assert.equal(byName["Web Content (x)"].gpu, 4)
+  assert.equal(byName.systemd.gpu, 0)
+  assert.ok(M.processGroups(null, M.parseProcStats(PROC_B)).every(g => g.gpu === 0))
+})
+
+test("groups sort and rank by GPU too", () => {
+  const groups = [
+    { name: "a", count: 1, cpu: 9, memKib: 900, gpu: 2 },
+    { name: "b", count: 1, cpu: 1, memKib: 100, gpu: 8 }
+  ]
+  assert.deepEqual(M.sortGroups(groups, "gpu", 2).map(g => g.name), ["b", "a"])
+  assert.deepEqual(M.rankGroups(groups, "gpu", 8).map(g => [g.name, g.gpu, g.share]), [["b", 8, 1], ["a", 2, 0.25]])
 })
