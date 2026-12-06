@@ -12,7 +12,7 @@ Each reading has a label, a small graph of the last minute and its percentage:
 
 Readings update every two seconds and take the theme's warning color from 75% and its urgent color from 90%.
 
-Right-click the readings to pick how they look; the menu shows each style live:
+Right-click the readings to switch to the next style, in this order:
 
 | Style | Looks like |
 |---|---|
@@ -56,4 +56,4 @@ omarchy plugin validate .
 omarchy agent look plugin . --set cpu=12 --set memory=78 --set gpu=93
 ```
 
-The parsing rules live in `Model.js` (pure, tested under node); `Service.qml` reads the files and runs `nvidia-smi`; `BarWidget.qml` (with the style menu), `Readings.qml`, `Meter.qml`, `Sparkline.qml` and `Ring.qml` draw the bar; `Panel.qml` is the panel. A plugin linked from outside `~/.config/omarchy/plugins` picks up QML changes only after `omarchy restart shell`.
+The parsing rules live in `Model.js` (pure, tested under node); `Service.qml` reads the files and runs `nvidia-smi`; `BarWidget.qml`, `Readings.qml`, `Meter.qml`, `Sparkline.qml` and `Ring.qml` draw the bar; `Panel.qml` is the panel. A plugin linked from outside `~/.config/omarchy/plugins` picks up QML changes only after `omarchy restart shell`.

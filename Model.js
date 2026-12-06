@@ -5,12 +5,16 @@
 var HIGH = 90
 var WARN = 75
 
-// How the readings look on the bar, in the order the right-click menu lists
+// How the readings look on the bar, in the order right click steps through
 // them. The first is the default.
 var STYLES = ["graph", "compact", "icons", "bars", "rings", "levels"]
 
 function normalizeStyle(style) {
   return STYLES.indexOf(style) >= 0 ? style : STYLES[0]
+}
+
+function nextStyle(style) {
+  return STYLES[(STYLES.indexOf(normalizeStyle(style)) + 1) % STYLES.length]
 }
 
 function clampPercent(value) {
@@ -207,7 +211,7 @@ function isHigh(value) {
 
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
-    HIGH: HIGH, WARN: WARN, STYLES: STYLES, normalizeStyle: normalizeStyle, parseCpuStat: parseCpuStat, parseCpuCores: parseCpuCores, cpuPercent: cpuPercent, corePercents: corePercents,
+    HIGH: HIGH, WARN: WARN, STYLES: STYLES, normalizeStyle: normalizeStyle, nextStyle: nextStyle, parseCpuStat: parseCpuStat, parseCpuCores: parseCpuCores, cpuPercent: cpuPercent, corePercents: corePercents,
     parseMeminfo: parseMeminfo, parseNvidiaLine: parseNvidiaLine, parseAmd: parseAmd, shortGpuName: shortGpuName,
     pushHistory: pushHistory, parseProcStats: parseProcStats, processGroups: processGroups, sortGroups: sortGroups,
     uptimeParts: uptimeParts, parseLoadavg: parseLoadavg, level: level, known: known, isHigh: isHigh

@@ -3,8 +3,7 @@ import qs.Commons
 import qs.Commons as Commons
 import "Model.js" as Model
 
-// The three readings (CPU, RAM, GPU) in one bar style. Used on the bar and,
-// as live previews, in the style menu.
+// The three readings (CPU, RAM, GPU) in one bar style.
 Grid {
   id: readings
 

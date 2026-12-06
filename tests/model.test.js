@@ -164,3 +164,10 @@ test("bar styles: a known style is kept, anything else falls back to the graph",
   assert.equal(M.normalizeStyle("rm -rf"), "graph")
   assert.equal(M.normalizeStyle(undefined), "graph")
 })
+
+test("right click steps to the next bar style, wrapping around", () => {
+  assert.equal(M.nextStyle("graph"), "compact")
+  assert.equal(M.nextStyle("rings"), "levels")
+  assert.equal(M.nextStyle("levels"), "graph")
+  assert.equal(M.nextStyle("junk"), "compact")
+})
