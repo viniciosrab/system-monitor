@@ -10,8 +10,12 @@ import "Model.js" as Model
 // amdgpu card through sysfs; with neither, gpuSource is "none" and the GPU
 // reading is hidden. The process list is kept fresh in the background every
 // ten seconds, so a panel shows it the moment it opens, and every two seconds
-// while a panel is open (watchers > 0). The parsing rules live in Model.js
-// (tested in node).
+// while a panel is open (watchers > 0). The CPU temperature is the CPU
+// driver's hwmon sensor (k10temp, coretemp...), found once at start; disk
+// space comes from df every thirty seconds and whenever a panel opens;
+// network speed from /proc/net/dev, physical interfaces only. Apps are named
+// from their command lines (Model.appName). The parsing rules live in
+// Model.js (tested in node).
 Item {
   id: root
 
@@ -35,6 +39,18 @@ Item {
   property real gpuMemTotalMib: -1
   property real gpuTemp: -1
   property string gpuName: ""
+  // Degrees Celsius, -1 while unknown or when there is no CPU sensor.
+  property real cpuTemp: -1
+  property string cpuTempPath: ""
+  // [{ mount, usedBytes, totalBytes, percent }], one per disk.
+  property var disks: []
+  readonly property int diskMs: 30000
+  // Bytes per second received and sent, -1 until two samples are in.
+  property real netRx: -1
+  property real netTx: -1
+  property var netRxHistory: []
+  property var netTxHistory: []
+  property var netPrev: null
   // "detecting", "nvidia", "amd" or "none"
   property string gpuSource: "detecting"
 
@@ -69,6 +85,11 @@ Item {
     loadavgFile.reload()
     uptimeFile.reload()
     processTimer.restart()
+    sampleDisks()
+  }
+
+  function sampleDisks() {
+    if (!diskProc.running) diskProc.running = true
   }
 
   function unwatch() {
@@ -110,6 +131,44 @@ Item {
         root.gpuHistory = Model.pushHistory(root.gpuHistory, root.gpu, root.historySize)
       loadavgFile.reload()
       uptimeFile.reload()
+      if (root.cpuTempPath) cpuTempFile.reload()
+      netFile.reload()
+    }
+  }
+
+  Timer {
+    interval: root.diskMs
+    running: true
+    repeat: true
+    triggeredOnStart: true
+    onTriggered: root.sampleDisks()
+  }
+
+  // Every hwmon temperature as "name<TAB>label<TAB>path"; Model.pickCpuSensor
+  // keeps the CPU's.
+  Process {
+    id: cpuSensorDetect
+    command: ["sh", "-c", "for t in /sys/class/hwmon/hwmon*/temp*_input; do [ -r \"$t\" ] || continue; printf '%s\\t%s\\t%s\\n' \"$(cat \"${t%/*}/name\" 2>/dev/null)\" \"$(cat \"${t%_input}_label\" 2>/dev/null)\" \"$t\"; done"]
+    stdout: StdioCollector {
+      onStreamFinished: root.cpuTempPath = Model.pickCpuSensor(text)
+    }
+  }
+
+  FileView {
+    id: cpuTempFile
+    path: root.cpuTempPath
+    printErrors: false
+    onLoaded: root.cpuTemp = Model.parseMillidegrees(text())
+  }
+
+  // df stats every mount, so a hung network or FUSE mount would hold it:
+  // timeout lets go after five seconds, and a mount df can't read (a dead
+  // AppImage) only costs its own line.
+  Process {
+    id: diskProc
+    command: ["sh", "-c", "timeout 5 df -B1 --output=source,fstype,size,used,avail,target 2>/dev/null; true"]
+    stdout: StdioCollector {
+      onStreamFinished: root.disks = Model.parseDisks(text)
     }
   }
 
@@ -160,6 +219,24 @@ Item {
   }
 
   FileView {
+    id: netFile
+    path: "/proc/net/dev"
+    printErrors: false
+    onLoaded: {
+      var sample = Model.parseNetDev(text())
+      if (!sample) return
+      sample.atMs = Date.now()
+      var rates = Model.netRates(root.netPrev, sample)
+      root.netPrev = sample
+      if (!rates) return
+      root.netRx = rates.rx
+      root.netTx = rates.tx
+      root.netRxHistory = Model.pushHistory(root.netRxHistory, rates.rx, root.historySize)
+      root.netTxHistory = Model.pushHistory(root.netTxHistory, rates.tx, root.historySize)
+    }
+  }
+
+  FileView {
     id: loadavgFile
     path: "/proc/loadavg"
     printErrors: false
@@ -174,10 +251,12 @@ Item {
   }
 
   // Every process's CPU time and resident memory, with the machine's total
-  // CPU time read in the same pass so the two line up.
+  // CPU time read in the same pass so the two line up, then the start of
+  // every command line (NULs as \x1f) to name the apps, with the Flatpak
+  // app of each sandboxed process.
   Process {
     id: procStats
-    command: ["sh", "-c", "getconf PAGESIZE; cd /proc && cat stat [0-9]*/stat 2>/dev/null"]
+    command: ["sh", "-c", "getconf PAGESIZE; cd /proc && cat stat [0-9]*/stat 2>/dev/null; echo @flatpak; grep -m1 -H '^Name=' /var/lib/flatpak/exports/share/applications/*.desktop \"$HOME\"/.local/share/flatpak/exports/share/applications/*.desktop 2>/dev/null; grep -H app-flatpak- [0-9]*/cgroup 2>/dev/null; echo @argv; head -c 1024 -- [0-9]*/cmdline 2>/dev/null | tr '\\0' '\\037'"]
     stdout: StdioCollector {
       onStreamFinished: {
         var sample = Model.parseProcStats(text)
@@ -256,5 +335,8 @@ Item {
     onLoaded: root.amdTotalText = text()
   }
 
-  Component.onCompleted: nvidiaProc.running = true
+  Component.onCompleted: {
+    nvidiaProc.running = true
+    cpuSensorDetect.running = true
+  }
 }
