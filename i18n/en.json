@@ -1,0 +1,11 @@
+{
+  "tooltip.cpu": "CPU %1%",
+  "tooltip.cpuWaiting": "CPU: measuring…",
+  "tooltip.memory": "Memory %1%",
+  "tooltip.memoryDetail": "Memory %1%\n%2 of %3 GiB",
+  "tooltip.memoryWaiting": "Memory: measuring…",
+  "tooltip.gpu": "GPU %1%",
+  "tooltip.gpuWaiting": "GPU: measuring…",
+  "tooltip.vram": "VRAM %1 of %2 GiB",
+  "tooltip.temperature": "%1 °C"
+}
