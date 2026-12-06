@@ -4,56 +4,61 @@ import qs.Commons as Commons
 import qs.Ui
 import "Model.js" as Model
 
-// CPU, memory and GPU use on the bar. The numbers come from the plugin's
-// service (Service.qml), which samples once for every bar. Hovering a reading
-// shows its details; clicking opens btop.
+// CPU, memory and GPU use on the bar, each with a small graph of the last
+// minute. The numbers come from the plugin's service (Service.qml), which
+// samples once for every bar. Clicking opens the panel (Panel.qml).
 BarWidget {
   id: root
   moduleName: "vinicios.system-monitor"
 
   readonly property var service: bar && bar.shell ? bar.shell.serviceFor("vinicios.system-monitor") : null
+  readonly property bool opened: panelLoader.item ? panelLoader.item.opened === true : false
 
   property real cpu: service ? service.cpu : -1
   property real memory: service ? service.memory : -1
   property real gpu: service ? service.gpu : -1
   property bool gpuShown: service ? service.gpuSource !== "none" : true
+  property var cpuHistory: service ? service.cpuHistory : []
+  property var memoryHistory: service ? service.memoryHistory : []
+  property var gpuHistory: service ? service.gpuHistory : []
 
   Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
 
-  function gib(value, divisor) {
-    return Commons.I18n.formatNumber(value / divisor, 1)
+  function injectPanel() {
+    var target = panelLoader.item
+    if (!target) return
+    target.bar = root.bar
+    target.settings = root.settings
+    target.anchorItem = meters
+    target.hostWidget = root
   }
 
-  function percent(value) {
-    return Commons.I18n.formatNumber(Math.round(value), 0)
-  }
+  function open() { if (panelLoader.item) panelLoader.item.open() }
+  function close() { if (panelLoader.item) panelLoader.item.close() }
+  function toggle() { if (panelLoader.item) panelLoader.item.toggle() }
+  function closeForPopoutSwitch() { if (panelLoader.item) panelLoader.item.closeForPopoutSwitch() }
 
-  function openMonitor() {
-    if (root.bar) root.bar.run("omarchy-launch-or-focus-tui btop")
-  }
-
-  readonly property string cpuTooltip: Model.known(root.cpu) ? strings.t("tooltip.cpu").arg(percent(root.cpu)) : strings.t("tooltip.cpuWaiting")
-
-  readonly property string memoryTooltip: {
-    var s = root.service
-    if (!Model.known(root.memory)) return strings.t("tooltip.memoryWaiting")
-    if (!s || !Model.known(s.memoryTotalKib)) return strings.t("tooltip.memory").arg(percent(root.memory))
-    return strings.t("tooltip.memoryDetail").arg(percent(root.memory)).arg(gib(s.memoryUsedKib, 1048576)).arg(gib(s.memoryTotalKib, 1048576))
-  }
-
-  readonly property string gpuTooltip: {
-    var s = root.service
-    if (!Model.known(root.gpu)) return strings.t("tooltip.gpuWaiting")
-    var lines = [strings.t("tooltip.gpu").arg(percent(root.gpu))]
-    if (s && Model.known(s.gpuMemUsedMib) && s.gpuMemTotalMib > 0)
-      lines.push(strings.t("tooltip.vram").arg(gib(s.gpuMemUsedMib, 1024)).arg(gib(s.gpuMemTotalMib, 1024)))
-    if (s && Model.known(s.gpuTemp))
-      lines.push(strings.t("tooltip.temperature").arg(Commons.I18n.formatNumber(s.gpuTemp, 0)))
-    return lines.join("\n")
+  function tooltip(key, value) {
+    if (root.opened) return ""
+    return Model.known(value) ? strings.t(key).arg(Commons.I18n.formatNumber(Math.round(value), 0)) : ""
   }
 
   implicitWidth: meters.implicitWidth
   implicitHeight: meters.implicitHeight
+
+  onBarChanged: injectPanel()
+  onSettingsChanged: injectPanel()
+
+  Loader {
+    id: panelLoader
+    active: true
+    source: Qt.resolvedUrl("Panel.qml")
+    visible: false
+    onLoaded: {
+      root.injectPanel()
+      Qt.callLater(root.injectPanel)
+    }
+  }
 
   Grid {
     id: meters
@@ -63,27 +68,30 @@ BarWidget {
 
     Meter {
       bar: root.bar
-      icon: "\u{F0EE0}"
+      label: strings.t("label.cpu")
       value: root.cpu
-      tooltipText: root.cpuTooltip
-      onPressed: root.openMonitor()
+      history: root.cpuHistory
+      tooltipText: root.tooltip("tooltip.cpu", root.cpu)
+      onPressed: root.toggle()
     }
 
     Meter {
       bar: root.bar
-      icon: "\u{F035B}"
+      label: strings.t("label.memory")
       value: root.memory
-      tooltipText: root.memoryTooltip
-      onPressed: root.openMonitor()
+      history: root.memoryHistory
+      tooltipText: root.tooltip("tooltip.memory", root.memory)
+      onPressed: root.toggle()
     }
 
     Meter {
       bar: root.bar
       visible: root.gpuShown
-      icon: "\u{F08AE}"
+      label: strings.t("label.gpu")
       value: root.gpu
-      tooltipText: root.gpuTooltip
-      onPressed: root.openMonitor()
+      history: root.gpuHistory
+      tooltipText: root.tooltip("tooltip.gpu", root.gpu)
+      onPressed: root.toggle()
     }
   }
 }

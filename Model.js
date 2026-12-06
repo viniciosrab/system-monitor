@@ -3,6 +3,7 @@
 // tests (tests/model.test.js) as well as inside QML (Service.qml reads).
 
 var HIGH = 90
+var WARN = 75
 
 function clampPercent(value) {
   return Math.max(0, Math.min(100, value))
@@ -13,20 +14,43 @@ function toNumber(text) {
   return String(text || "").trim() !== "" && isFinite(value) ? value : NaN
 }
 
-// /proc/stat aggregate line: user nice system idle iowait irq softirq steal.
+// A /proc/stat cpu line: user nice system idle iowait irq softirq steal.
 // Guest time is already counted in user and nice, so it is left out.
+function statTimes(fields) {
+  if (fields.length < 9) return null
+  var t = fields.slice(1, 9).map(Number)
+  if (t.some(function(v) { return !isFinite(v) })) return null
+  var idle = t[3] + t[4]
+  var total = t.reduce(function(a, b) { return a + b }, 0)
+  return { busy: total - idle, total: total }
+}
+
+// The aggregate "cpu" line: every thread together.
 function parseCpuStat(content) {
   var rows = String(content || "").split("\n")
   for (var i = 0; i < rows.length; i++) {
     var fields = rows[i].trim().split(/\s+/)
-    if (fields[0] !== "cpu" || fields.length < 9) continue
-    var t = fields.slice(1, 9).map(Number)
-    if (t.some(function(v) { return !isFinite(v) })) return null
-    var idle = t[3] + t[4]
-    var total = t.reduce(function(a, b) { return a + b }, 0)
-    return { busy: total - idle, total: total }
+    if (fields[0] === "cpu") return statTimes(fields)
   }
   return null
+}
+
+// One sample per thread, from the "cpuN" lines.
+function parseCpuCores(content) {
+  var cores = []
+  var rows = String(content || "").split("\n")
+  for (var i = 0; i < rows.length; i++) {
+    var fields = rows[i].trim().split(/\s+/)
+    if (!/^cpu\d+$/.test(fields[0])) continue
+    var times = statTimes(fields)
+    if (times) cores.push(times)
+  }
+  return cores
+}
+
+function corePercents(prev, cur) {
+  if (!prev || !cur || prev.length !== cur.length) return []
+  return cur.map(function(core, i) { return Math.max(0, cpuPercent(prev[i], core)) })
 }
 
 // Share of the time between two samples the CPUs spent busy; -1 when the
@@ -48,11 +72,13 @@ function parseMeminfo(content) {
   }
   if (!(fields.MemTotal > 0) || fields.MemAvailable === undefined) return null
   var used = Math.max(0, fields.MemTotal - fields.MemAvailable)
-  return { totalKib: fields.MemTotal, usedKib: used, percent: clampPercent(100 * used / fields.MemTotal) }
+  var swapTotal = fields.SwapTotal || 0
+  var swapUsed = Math.max(0, swapTotal - (fields.SwapFree === undefined ? swapTotal : fields.SwapFree))
+  return { totalKib: fields.MemTotal, usedKib: used, percent: clampPercent(100 * used / fields.MemTotal), swapTotalKib: swapTotal, swapUsedKib: swapUsed }
 }
 
 // One line of: nvidia-smi --query-gpu=index,utilization.gpu,memory.used,
-// memory.total,temperature.gpu --format=csv,noheader,nounits
+// memory.total,temperature.gpu,name --format=csv,noheader,nounits
 // A field the driver can't report ("[N/A]") reads as -1.
 function parseNvidiaLine(line) {
   var fields = String(line || "").split(",")
@@ -61,7 +87,7 @@ function parseNvidiaLine(line) {
   var percent = toNumber(fields[1])
   if (!isFinite(index) || !isFinite(percent)) return null
   function orMissing(text) { var v = toNumber(text); return isFinite(v) ? v : -1 }
-  return { index: index, percent: clampPercent(percent), memUsedMib: orMissing(fields[2]), memTotalMib: orMissing(fields[3]), temp: orMissing(fields[4]) }
+  return { index: index, percent: clampPercent(percent), memUsedMib: orMissing(fields[2]), memTotalMib: orMissing(fields[3]), temp: orMissing(fields[4]), name: fields.slice(5).join(",").trim() }
 }
 
 // amdgpu's gpu_busy_percent plus mem_info_vram_used/total (bytes).
@@ -69,7 +95,97 @@ function parseAmd(busyText, usedText, totalText) {
   var percent = toNumber(busyText)
   if (!isFinite(percent)) return null
   function mib(text) { var v = toNumber(text); return isFinite(v) ? Math.round(v / 1048576) : -1 }
-  return { percent: clampPercent(percent), memUsedMib: mib(usedText), memTotalMib: mib(totalText), temp: -1 }
+  return { percent: clampPercent(percent), memUsedMib: mib(usedText), memTotalMib: mib(totalText), temp: -1, name: "" }
+}
+
+function shortGpuName(name) {
+  return String(name || "").replace(/^NVIDIA\s+/, "").replace(/^GeForce\s+/, "").trim()
+}
+
+// Appends one sample, keeping the newest `size`; a missing reading draws as 0.
+function pushHistory(list, value, size) {
+  var next = (list || []).slice(Math.max(0, (list || []).length - size + 1))
+  next.push(known(value) ? value : 0)
+  return next
+}
+
+// `getconf PAGESIZE` followed by /proc/stat and every /proc/<pid>/stat, as
+// one text. A process's name sits in parentheses and may hold spaces and
+// parentheses itself, so the fields are counted from the last ")".
+function parseProcStats(content) {
+  var out = { total: -1, pageSize: 4096, procs: {} }
+  var rows = String(content || "").split("\n")
+  for (var i = 0; i < rows.length; i++) {
+    var row = rows[i]
+    if (/^\d+$/.test(row.trim())) { out.pageSize = Number(row.trim()); continue }
+    if (row.indexOf("cpu ") === 0) {
+      var times = statTimes(row.trim().split(/\s+/))
+      if (times) out.total = times.total
+      continue
+    }
+    var match = row.match(/^(\d+) \((.*)\) (.*)$/)
+    if (!match) continue
+    var f = match[3].split(" ")
+    var ticks = Number(f[11]) + Number(f[12])
+    var rss = Number(f[21])
+    if (!isFinite(ticks) || !isFinite(rss)) continue
+    out.procs[match[1]] = { name: match[2], ticks: ticks, rssPages: rss }
+  }
+  return out
+}
+
+// Processes grouped by name: how many, their share of the whole machine's CPU
+// since the previous sample, and their resident memory. Kernel threads (no
+// resident memory) are left out; a process new since the previous sample
+// adds no CPU yet, since its earlier time can't be told apart.
+function processGroups(prev, cur) {
+  if (!cur) return []
+  var elapsed = prev && prev.total >= 0 && cur.total > prev.total ? cur.total - prev.total : 0
+  var groups = {}
+  var list = []
+  for (var pid in cur.procs) {
+    var p = cur.procs[pid]
+    if (!(p.rssPages > 0)) continue
+    var before = prev && prev.procs[pid] && prev.procs[pid].name === p.name ? prev.procs[pid].ticks : p.ticks
+    var cpu = elapsed > 0 ? 100 * Math.max(0, p.ticks - before) / elapsed : 0
+    var g = groups[p.name]
+    if (!g) {
+      g = groups[p.name] = { name: p.name, count: 0, cpu: 0, memKib: 0 }
+      list.push(g)
+    }
+    g.count++
+    g.cpu += cpu
+    g.memKib += p.rssPages * cur.pageSize / 1024
+  }
+  list.forEach(function(group) { group.cpu = clampPercent(group.cpu) })
+  return list
+}
+
+function sortGroups(groups, key, limit) {
+  var field = key === "memory" ? "memKib" : "cpu"
+  return (groups || []).slice().sort(function(a, b) {
+    return (b[field] - a[field]) || (b.memKib - a.memKib) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)
+  }).slice(0, limit)
+}
+
+function uptimeParts(content) {
+  var seconds = toNumber(String(content || "").trim().split(/\s+/)[0])
+  if (!isFinite(seconds) || seconds < 0) return null
+  var minutes = Math.floor(seconds / 60)
+  return { days: Math.floor(minutes / 1440), hours: Math.floor(minutes % 1440 / 60), minutes: minutes % 60 }
+}
+
+function parseLoadavg(content) {
+  var fields = String(content || "").trim().split(/\s+/).slice(0, 3).map(toNumber)
+  if (fields.length < 3 || fields.some(function(v) { return !isFinite(v) })) return null
+  return fields
+}
+
+// How a reading is colored: warning from 75%, urgent from 90%.
+function level(value) {
+  if (!known(value)) return "normal"
+  var rounded = Math.round(value)
+  return rounded >= HIGH ? "urgent" : rounded >= WARN ? "warning" : "normal"
 }
 
 function known(value) {
@@ -83,7 +199,9 @@ function isHigh(value) {
 
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
-    HIGH: HIGH, parseCpuStat: parseCpuStat, cpuPercent: cpuPercent, parseMeminfo: parseMeminfo,
-    parseNvidiaLine: parseNvidiaLine, parseAmd: parseAmd, known: known, isHigh: isHigh
+    HIGH: HIGH, WARN: WARN, parseCpuStat: parseCpuStat, parseCpuCores: parseCpuCores, cpuPercent: cpuPercent, corePercents: corePercents,
+    parseMeminfo: parseMeminfo, parseNvidiaLine: parseNvidiaLine, parseAmd: parseAmd, shortGpuName: shortGpuName,
+    pushHistory: pushHistory, parseProcStats: parseProcStats, processGroups: processGroups, sortGroups: sortGroups,
+    uptimeParts: uptimeParts, parseLoadavg: parseLoadavg, level: level, known: known, isHigh: isHigh
   }
 }

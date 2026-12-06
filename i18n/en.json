@@ -1,11 +1,27 @@
 {
+  "label.cpu": "CPU",
+  "label.memory": "RAM",
+  "label.gpu": "GPU",
   "tooltip.cpu": "CPU %1%",
-  "tooltip.cpuWaiting": "CPU: measuring…",
   "tooltip.memory": "Memory %1%",
-  "tooltip.memoryDetail": "Memory %1%\n%2 of %3 GiB",
-  "tooltip.memoryWaiting": "Memory: measuring…",
   "tooltip.gpu": "GPU %1%",
-  "tooltip.gpuWaiting": "GPU: measuring…",
-  "tooltip.vram": "VRAM %1 of %2 GiB",
-  "tooltip.temperature": "%1 °C"
+  "panel.title": "System",
+  "panel.apps": "Apps",
+  "panel.measuring": "Measuring…",
+  "column.cpu": "CPU",
+  "column.memory": "Memory",
+  "uptime.days": "up %1 d %2 h",
+  "uptime.hours": "up %1 h %2 min",
+  "uptime.minutes": "up %1 min",
+  "load": "load %1",
+  "cpu.threads": {
+    "one": "%1 thread",
+    "other": "%1 threads"
+  },
+  "memory.used": "%1/%2 GiB",
+  "memory.swap": "swap %1/%2 GiB",
+  "gpu.vram": "VRAM %1/%2 GiB",
+  "gpu.temperature": "%1 °C",
+  "unit.gib": "%1 GiB",
+  "unit.mib": "%1 MiB"
 }
