@@ -23,5 +23,12 @@
   "gpu.vram": "VRAM %1/%2 GiB",
   "gpu.temperature": "%1 °C",
   "unit.gib": "%1 GiB",
-  "unit.mib": "%1 MiB"
+  "unit.mib": "%1 MiB",
+  "styles.title": "Bar style",
+  "style.graph": "Graph",
+  "style.compact": "Compact",
+  "style.icons": "Icons",
+  "style.bars": "Bars",
+  "style.rings": "Rings",
+  "style.levels": "Minimal"
 }

@@ -156,3 +156,11 @@ test("level picks warning at 75% and urgent at 90%", () => {
   assert.equal(M.level(90), "urgent")
   assert.equal(M.level(-1), "normal")
 })
+
+test("bar styles: a known style is kept, anything else falls back to the graph", () => {
+  assert.deepEqual(M.STYLES, ["graph", "compact", "icons", "bars", "rings", "levels"])
+  assert.equal(M.normalizeStyle("rings"), "rings")
+  assert.equal(M.normalizeStyle("RINGS"), "graph")
+  assert.equal(M.normalizeStyle("rm -rf"), "graph")
+  assert.equal(M.normalizeStyle(undefined), "graph")
+})
