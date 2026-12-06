@@ -12,9 +12,22 @@ Each reading has a label, a small graph of the last minute and its percentage:
 
 Readings update every two seconds and take the theme's warning color from 75% and its urgent color from 90%.
 
+Right-click the readings to switch to the next style, in this order:
+
+| Style | Looks like |
+|---|---|
+| Graph (default) | label, a graph of the last minute, percentage |
+| Compact | label and percentage |
+| Icons | icon and percentage |
+| Bars | label, a thin fill bar, percentage |
+| Rings | label and a ring gauge |
+| Minimal | three thin vertical bars, nothing else |
+
+The choice is saved as the widget's `style` in `~/.config/omarchy/shell.json`, so it can also be set from the terminal: `omarchy bar set vinicios.system-monitor style rings`.
+
 ## The panel
 
-Click any reading to open it:
+Left-click any reading to open it:
 
 - Uptime.
 - CPU, memory and GPU, each with two minutes of graph and details: threads and load; RAM and swap; GPU model, VRAM and temperature. CPU adds one bar per thread.
@@ -43,4 +56,4 @@ omarchy plugin validate .
 omarchy agent look plugin . --set cpu=12 --set memory=78 --set gpu=93
 ```
 
-The parsing rules live in `Model.js` (pure, tested under node); `Service.qml` reads the files and runs `nvidia-smi`; `BarWidget.qml`, `Meter.qml` and `Sparkline.qml` draw the bar; `Panel.qml` is the panel. A plugin linked from outside `~/.config/omarchy/plugins` picks up QML changes only after `omarchy restart shell`.
+The parsing rules live in `Model.js` (pure, tested under node); `Service.qml` reads the files and runs `nvidia-smi`; `BarWidget.qml`, `Readings.qml`, `Meter.qml`, `Sparkline.qml` and `Ring.qml` draw the bar; `Panel.qml` is the panel. A plugin linked from outside `~/.config/omarchy/plugins` picks up QML changes only after `omarchy restart shell`.

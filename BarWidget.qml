@@ -4,15 +4,20 @@ import qs.Commons as Commons
 import qs.Ui
 import "Model.js" as Model
 
-// CPU, memory and GPU use on the bar, each with a small graph of the last
-// minute. The numbers come from the plugin's service (Service.qml), which
-// samples once for every bar. Clicking opens the panel (Panel.qml).
+// CPU, memory and GPU use on the bar. The numbers come from the plugin's
+// service (Service.qml), which samples once for every bar. Left click opens
+// the panel (Panel.qml); right click switches to the next bar style
+// (Model.STYLES), saved in shell.json as this widget's "style".
 BarWidget {
   id: root
   moduleName: "vinicios.system-monitor"
 
   readonly property var service: bar && bar.shell ? bar.shell.serviceFor("vinicios.system-monitor") : null
   readonly property bool opened: panelLoader.item ? panelLoader.item.opened === true : false
+
+  // Picked with right click but not yet back from shell.json.
+  property string pickedStyle: ""
+  property string barStyle: pickedStyle !== "" ? pickedStyle : Model.normalizeStyle(setting("style", Model.STYLES[0]))
 
   property real cpu: service ? service.cpu : -1
   property real memory: service ? service.memory : -1
@@ -22,6 +27,8 @@ BarWidget {
   property var memoryHistory: service ? service.memoryHistory : []
   property var gpuHistory: service ? service.gpuHistory : []
 
+  readonly property var labels: ({ cpu: strings.t("label.cpu"), memory: strings.t("label.memory"), gpu: strings.t("label.gpu") })
+
   Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
 
   function injectPanel() {
@@ -29,7 +36,7 @@ BarWidget {
     if (!target) return
     target.bar = root.bar
     target.settings = root.settings
-    target.anchorItem = meters
+    target.anchorItem = readings
     target.hostWidget = root
   }
 
@@ -38,16 +45,26 @@ BarWidget {
   function toggle() { if (panelLoader.item) panelLoader.item.toggle() }
   function closeForPopoutSwitch() { if (panelLoader.item) panelLoader.item.closeForPopoutSwitch() }
 
+  function cycleStyle() {
+    var next = Model.nextStyle(root.barStyle)
+    root.pickedStyle = next
+    // next is one of Model.STYLES, never free text.
+    if (root.bar) root.bar.run("omarchy bar set vinicios.system-monitor style " + next)
+  }
+
   function tooltip(key, value) {
     if (root.opened) return ""
     return Model.known(value) ? strings.t(key).arg(Commons.I18n.formatNumber(Math.round(value), 0)) : ""
   }
 
-  implicitWidth: meters.implicitWidth
-  implicitHeight: meters.implicitHeight
+  implicitWidth: readings.implicitWidth
+  implicitHeight: readings.implicitHeight
 
   onBarChanged: injectPanel()
-  onSettingsChanged: injectPanel()
+  onSettingsChanged: {
+    injectPanel()
+    pickedStyle = ""
+  }
 
   Loader {
     id: panelLoader
@@ -60,38 +77,27 @@ BarWidget {
     }
   }
 
-  Grid {
-    id: meters
+  Readings {
+    id: readings
     anchors.centerIn: parent
-    columns: root.bar && root.bar.vertical ? 1 : 3
-    spacing: 0
-
-    Meter {
-      bar: root.bar
-      label: strings.t("label.cpu")
-      value: root.cpu
-      history: root.cpuHistory
-      tooltipText: root.tooltip("tooltip.cpu", root.cpu)
-      onPressed: root.toggle()
-    }
-
-    Meter {
-      bar: root.bar
-      label: strings.t("label.memory")
-      value: root.memory
-      history: root.memoryHistory
-      tooltipText: root.tooltip("tooltip.memory", root.memory)
-      onPressed: root.toggle()
-    }
-
-    Meter {
-      bar: root.bar
-      visible: root.gpuShown
-      label: strings.t("label.gpu")
-      value: root.gpu
-      history: root.gpuHistory
-      tooltipText: root.tooltip("tooltip.gpu", root.gpu)
-      onPressed: root.toggle()
+    bar: root.bar
+    barStyle: root.barStyle
+    cpu: root.cpu
+    memory: root.memory
+    gpu: root.gpu
+    gpuShown: root.gpuShown
+    cpuHistory: root.cpuHistory
+    memoryHistory: root.memoryHistory
+    gpuHistory: root.gpuHistory
+    labels: root.labels
+    tooltips: ({
+      cpu: root.tooltip("tooltip.cpu", root.cpu),
+      memory: root.tooltip("tooltip.memory", root.memory),
+      gpu: root.tooltip("tooltip.gpu", root.gpu)
+    })
+    onPressed: function(button) {
+      if (button === Qt.RightButton) root.cycleStyle()
+      else root.toggle()
     }
   }
 }
